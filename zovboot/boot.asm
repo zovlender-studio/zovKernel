@@ -55,17 +55,100 @@ opt_end:
 ; ---------- код ----------
 text_start:
 ; вход: rcx = ImageHandle, rdx = SystemTable (Microsoft x64 ABI)
+; r12 = SystemTable, r13 = GOP, r14 = номер режима, r15 = BootServices
 efi_main:
     sub rsp, 40                 ; shadow space + выравнивание на 16
-    mov rcx, [rdx + 64]         ; SystemTable->ConOut
-    lea rdx, [msg]
-    call [rcx + 8]              ; ConOut->OutputString
+    mov r12, rdx
+    mov r15, [r12 + 96]         ; BootServices
+
+    xor ecx, ecx                ; выключить watchdog (иначе ребут через 5 минут)
+    xor edx, edx
+    xor r8d, r8d
+    xor r9d, r9d
+    call [r15 + 256]
+
+    lea rcx, [gop_guid]
+    xor edx, edx
+    lea r8, [gop]
+    call [r15 + 320]            ; LocateProtocol
+    test rax, rax
+    jnz .fail
+    mov r13, [gop]
+
+    ; ищем 1920x1080 с 32-битным форматом RGB/BGR
+    xor r14d, r14d
+.next_mode:
+    mov rax, [r13 + 24]         ; GOP->Mode
+    cmp r14d, [rax]             ; MaxMode
+    jae .use_current
+    mov rcx, r13
+    mov edx, r14d
+    lea r8, [info_size]
+    lea r9, [info]
+    call [r13]                  ; QueryMode
+    test rax, rax
+    jnz .skip
+    mov rax, [info]
+    cmp dword [rax + 4], 1920
+    jne .skip
+    cmp dword [rax + 8], 1080
+    jne .skip
+    cmp dword [rax + 12], 1     ; 0 = RGBX, 1 = BGRX
+    ja .skip
+    mov rcx, r13
+    mov edx, r14d
+    call [r13 + 8]              ; SetMode
+    jmp .use_current
+.skip:
+    inc r14d
+    jmp .next_mode
+
+.use_current:
+    mov rax, [r13 + 24]
+    mov rbx, [rax + 8]          ; Info
+    cmp dword [rbx + 12], 1
+    ja .fail
+    mov rsi, [rax + 24]         ; адрес framebuffer
+
+    mov eax, 0x001E3A8A         ; синий для BGRX
+    cmp dword [rbx + 12], 0
+    jne .fill
+    mov eax, 0x008A3A1E         ; тот же цвет для RGBX
+.fill:
+    mov r8d, [rbx + 8]          ; высота
+    mov r9d, [rbx + 32]         ; пикселей в строке (pitch / 4)
+.row:
+    mov rdi, rsi
+    mov ecx, [rbx + 4]          ; ширина
+    rep stosd
+    lea rsi, [rsi + r9*4]
+    dec r8d
+    jnz .row
+
+    lea rdx, [msg_ok]
+    jmp .print
+.fail:
+    lea rdx, [msg_fail]
+.print:
+    mov rcx, [r12 + 64]         ; ConOut
+    call [rcx + 8]              ; OutputString
 .hang:
     hlt
     jmp .hang
 
-msg:
-    dw __utf16__('zovBoot: hello from our own bootloader!'), 13, 10, 0
+align 8
+gop_guid:
+    dd 0x9042A9DE
+    dw 0x23DC, 0x4A38
+    db 0x96, 0xFB, 0x7A, 0xDE, 0xD0, 0x80, 0x51, 0x6A
+gop:       dq 0
+info:      dq 0
+info_size: dq 0
+
+msg_ok:
+    dw __utf16__('zovBoot: framebuffer is ours'), 13, 10, 0
+msg_fail:
+    dw __utf16__('zovBoot: no usable GOP'), 13, 10, 0
 
     times ALIGNMENT - (($ - $$) % ALIGNMENT) db 0
 text_size equ $ - text_start
