@@ -7,6 +7,7 @@
 static task_t tasks[MAX_TASKS];
 static int task_count = 0;
 static int current_idx = 0;
+static int user_idx = -1;
 
 task_t *current_task = 0;
 volatile int need_resched = 0;
@@ -48,6 +49,7 @@ static uint64_t setup_stack(void (*entry)(void), uint8_t *stack) {
 void sched_init(void) {
     task_count = 0;
     current_idx = 0;
+    user_idx = -1;
     current_task = 0;
     need_resched = 0;
     vga_puts("SCHED: initialized\n");
@@ -116,6 +118,12 @@ void sched_exit(void) {
     need_resched = 1;
 }
 
+int sched_kill_user(void) {
+    if (user_idx < 0 || tasks[user_idx].state == 1) return 0;
+    tasks[user_idx].state = 1;
+    return 1;
+}
+
 void sched_yield(void) {
     sched_tick();
 }
@@ -157,6 +165,7 @@ int sched_create_user(void (*entry)(void), uint64_t user_rsp, uint64_t cr3) {
     tasks[id].entry = entry;
     tasks[id].state = 0;
     tasks[id].cr3 = cr3;
+    user_idx = id;
 
     static uint8_t kern_stack[8192] __attribute__((aligned(16)));
     uint64_t *k = (uint64_t *)(kern_stack + sizeof(kern_stack));

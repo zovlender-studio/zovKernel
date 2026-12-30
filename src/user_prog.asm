@@ -8,11 +8,8 @@ _start:
     mov rdx, msg_len
     syscall
 
-    mov rax, 2
-    xor rdi, rdi
-    syscall
-
-.hang:
+.hang:                      ; живём, пока шелл не выполнит user-exit
+    pause
     jmp .hang
 msg:
     db "Hello from ELF in Ring 3!", 10
