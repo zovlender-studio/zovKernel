@@ -24,8 +24,7 @@ all: $(ISO)/zovOS.iso
 $(BUILD):
 	mkdir -p $(BUILD)
 
-# --- пользовательская программа ---
-# База 0x8000001000 = PML4[1]: свои таблицы страниц, не пересекается с identity-map ядра (PML4[0])
+
 $(BUILD)/user.elf: src/user_prog.asm | $(BUILD)
 	$(NASM) -f elf64 $< -o $(BUILD)/user.o
 	$(LD) -m elf_x86_64 -Ttext=0x8000001000 -o $@ $(BUILD)/user.o
@@ -34,7 +33,7 @@ $(BUILD)/user.elf: src/user_prog.asm | $(BUILD)
 $(BUILD)/user_blob.o: src/user_blob.asm $(BUILD)/user.elf | $(BUILD)
 	$(NASM) -f elf64 $< -o $@
 
-# --- общие правила ---
+
 $(BUILD)/%.o: src/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -57,7 +56,6 @@ run: $(ISO)/zovOS.iso
 clean:
 	rm -rf $(BUILD) $(ISO)/zovOS.iso $(KERNEL)
 
-# автозависимости от заголовков (сгенерированы -MMD)
 -include $(wildcard $(BUILD)/*.d)
 
 .PHONY: all run clean
