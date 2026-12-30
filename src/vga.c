@@ -55,7 +55,7 @@ void vga_init(uint32_t magic, uint32_t mbi_addr) {
         return;
     gfx_init(f->addr, f->width, f->height, f->pitch, f->bpp);
     if (!gfx_is_ready()) return;
-    scale = f->width >= 2560 ? 2 : 1;
+    scale = f->width >= 3200 ? 3 : f->width >= 1600 ? 2 : 1;
     cols = f->width / (8 * scale);
     rows = f->height / (16 * scale);
     if (cols > MAX_COLS) cols = MAX_COLS;
