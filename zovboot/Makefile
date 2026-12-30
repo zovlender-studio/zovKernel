@@ -8,6 +8,7 @@ $(EFI): boot.asm
 	nasm -f bin boot.asm -o $(EFI)
 
 run: $(EFI)
+	cp ../build/kernel.elf build/esp/kernel.bin
 	qemu-system-x86_64 -drive if=pflash,format=raw,readonly=on,file=$(OVMF) \
 		-drive format=raw,file=fat:rw:build/esp -net none -serial stdio
 
