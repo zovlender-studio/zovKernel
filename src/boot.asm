@@ -8,7 +8,7 @@ mb_start:
 align 8
     dw 5, 0                         ; тег framebuffer
     dd 20
-    dd 0, 0, 32                     ; любое разрешение, 32 bpp
+    dd 1920, 1080, 32               ; желаемое разрешение и bpp
 align 8
     dw 0, 0                         ; конец тегов
     dd 8
