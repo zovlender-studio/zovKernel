@@ -90,7 +90,10 @@ uint64_t sched_pick_next(uint64_t old_rsp) {
 
     tasks[current_idx].rsp = old_rsp;
 
-    int next = (current_idx + 1) % task_count;
+    int next = current_idx;
+    do {
+        next = (next + 1) % task_count;
+    } while (tasks[next].state == 1 && next != current_idx);
     current_idx = next;
     current_task = &tasks[next];
 
@@ -104,6 +107,13 @@ uint64_t sched_pick_next(uint64_t old_rsp) {
     }
 
     return tasks[next].rsp;
+}
+
+/* задача больше не получает процессор; уйдём с неё на ближайшем тике */
+void sched_exit(void) {
+    if (!current_task) return;
+    current_task->state = 1;
+    need_resched = 1;
 }
 
 void sched_yield(void) {

@@ -20,6 +20,7 @@ extern volatile int need_resched;
 void sched_init(void);
 int  sched_create(void (*entry)(void));
 void sched_yield(void);
+void sched_exit(void);
 void sched_tick(void);
 void sched_start(void);
 uint64_t sched_pick_next(uint64_t old_rsp);

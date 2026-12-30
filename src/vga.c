@@ -24,6 +24,16 @@ static void put_cell(int y, int x, char c, uint32_t color) {
     gfx_draw_glyph(x * 8 * scale, y * 16 * scale, c, color, 0, scale);
 }
 
+static void cursor(int on) {
+    int x = vga_col * 8 * scale, y = vga_row * 16 * scale;
+    if (on) {
+        gfx_fill_rect(x, y + 12 * scale, 8 * scale, 2 * scale, fg);
+    } else {
+        gfx_draw_glyph(x, y, cells[vga_row][vga_col],
+                       colors[vga_row][vga_col], 0, scale);
+    }
+}
+
 /* из framebuffer не читаем (это медленно): перерисовываем по теневому буферу */
 static void newline(void) {
     vga_col = 0;
@@ -39,9 +49,9 @@ static void newline(void) {
 void vga_init(uint32_t magic, uint32_t mbi_addr) {
     if (magic != MB2_MAGIC) return;
     const struct mb2_tag_fb *f = mb2_find(mbi_addr, MB2_TAG_FB);
-    /* fb_type 1 = RGB; замаплены только первые 4 ГБ */
+    /* fb_type 1 = RGB; замаплены только первые 512 ГБ */
     if (!f || f->fb_type != 1 ||
-        f->addr + (uint64_t)f->pitch * f->height > 0x100000000ULL)
+        f->addr + (uint64_t)f->pitch * f->height > 0x8000000000ULL)
         return;
     gfx_init(f->addr, f->width, f->height, f->pitch, f->bpp);
     if (!gfx_is_ready()) return;
@@ -62,6 +72,7 @@ void vga_clear(void) {
         }
     vga_row = 0;
     vga_col = 0;
+    cursor(1);
 }
 
 void vga_set_color(uint8_t f, uint8_t bg) {
@@ -69,10 +80,14 @@ void vga_set_color(uint8_t f, uint8_t bg) {
     fg = palette[f & 15];
 }
 
-void vga_putc(char c) {
+static void put_char(char c) {
     if (c == '\n') { newline(); return; }
     if (c == '\r') { vga_col = 0; return; }
-    if (c == '\b') { if (vga_col > 0) vga_col--; return; }
+    if (c == '\b') {
+        if (vga_col > 0) vga_col--;
+        else if (vga_row > 0) { vga_row--; vga_col = cols - 1; }
+        return;
+    }
     if (c == '\t') {
         vga_col = (vga_col + 4) & ~3;
         if (vga_col >= cols) newline();
@@ -80,6 +95,12 @@ void vga_putc(char c) {
     }
     put_cell(vga_row, vga_col, c, fg);
     if (++vga_col >= cols) newline();
+}
+
+void vga_putc(char c) {
+    cursor(0);
+    put_char(c);
+    cursor(1);
 }
 
 void vga_puts(const char *s) {

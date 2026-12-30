@@ -28,11 +28,28 @@ void kbd_init(void) {
         (void)inb(KBD_DATA);
 }
 
-char kbd_getc(void) {
+/* кольцевой буфер: пишет только IRQ, читает только задача */
+#define KBD_BUF 128
+static volatile char buf[KBD_BUF];
+static volatile unsigned head = 0, tail = 0;
+
+void kbd_irq(void) {
     if (!(inb(KBD_STAT) & 0x01))
-        return 0;
+        return;
     uint8_t sc = inb(KBD_DATA);
     if (sc & 0x80)
-        return 0; /* release */
-    return kbd_us[sc & 0x7F];
+        return; /* release */
+    char c = kbd_us[sc & 0x7F];
+    if (c && head - tail < KBD_BUF) {
+        buf[head % KBD_BUF] = c;
+        head++;
+    }
+}
+
+char kbd_getc(void) {
+    if (head == tail)
+        return 0;
+    char c = buf[tail % KBD_BUF];
+    tail++;
+    return c;
 }

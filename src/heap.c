@@ -21,30 +21,21 @@ static uint64_t heap_mapped_end = 0; /* конец замапленного пр
 
 /* Подмапить ещё одну страницу по следующему адресу */
 static int heap_grow(void) {
-    vga_puts("HEAP: grow: before pmm_alloc\n");
-    vga_puts("HEAP: grow: before pmm_alloc\n");
     if (!heap_mapped_end)
         heap_mapped_end = HEAP_VIRT_BASE;
 
     void *pa = pmm_alloc();
-    vga_printf("HEAP: grow: pa=%p\n", pa);
-    vga_printf("HEAP: grow: pa=%p\n", pa);
     if (!pa) {
         vga_puts("HEAP: out of physical pages!\n");
         return 0;
     }
 
-    vga_puts("HEAP: grow: before vmm_map\n");
-    vga_puts("HEAP: grow: before vmm_map\n");
     vmm_map(heap_mapped_end, (uint64_t)pa, PAGE_RW);
-    vga_puts("HEAP: grow: after vmm_map\n");
-    vga_puts("HEAP: grow: after vmm_map\n");
     heap_mapped_end += PAGE_SIZE;
     return 1;
 }
 
 void heap_init(void) {
-    vga_puts("HEAP: init start\n");
     /* Подмапить первую страницу */
     heap_grow();
 
@@ -54,7 +45,6 @@ void heap_init(void) {
     heap_head->free = 1;
     heap_head->magic = HEAP_MAGIC;
 
-    vga_puts("HEAP: initialized\n");
 }
 
 /* Разбить блок, если он достаточно большой */

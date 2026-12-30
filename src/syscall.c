@@ -1,3 +1,4 @@
+#include "sched.h"
 #include "syscall.h"
 #include "vga.h"
 #include "pmm.h"
@@ -52,6 +53,7 @@ uint64_t syscall_handler(uint64_t num, uint64_t a1, uint64_t a2, uint64_t a3) {
     case SYS_EXIT:
         vga_puts("\n[user exited]\n");
         user_exited = 1;
+        sched_exit();
         return 0;
     default:
         vga_printf("SYSCALL: unknown %u\n", (unsigned int)num);

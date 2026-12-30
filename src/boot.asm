@@ -27,7 +27,7 @@ pml4:
 pdpt:
     resq 512
 pd:
-    resq 2048                       ; 4 PD = 4 ГБ
+    resq 512*512                    ; 512 PD = 512 ГБ
 
 section .data
 align 8
@@ -58,7 +58,7 @@ _start:
     mov [pdpt + ecx*8], eax
     mov dword [pdpt + ecx*8 + 4], 0
     inc ecx
-    cmp ecx, 4
+    cmp ecx, 512
     jl .fill_pdpt
 
     mov eax, pdpt
@@ -72,9 +72,11 @@ _start:
     shl eax, 21
     or eax, 0x83
     mov [pd + ecx*8], eax
-    mov dword [pd + ecx*8 + 4], 0
+    mov eax, ecx
+    shr eax, 11                     ; старшие 32 бита физического адреса
+    mov [pd + ecx*8 + 4], eax
     inc ecx
-    cmp ecx, 2048
+    cmp ecx, 512*512
     jl .fill_pd
 
     mov eax, pml4

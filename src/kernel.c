@@ -34,22 +34,6 @@ static char linebuf[128];
 static int linepos = 0;
 
 
-static void task_a(void) {
-    for (;;) {
-        vga_puts("A");
-        sleep_ms(100);
-        
-    }
-}
-
-static void task_b(void) {
-    for (;;) {
-        vga_puts("B");
-        sleep_ms(100);
-        
-    }
-}
-
 static void irq_timer(interrupt_frame_t *f) {
     (void)f;
     ticks++;
@@ -58,9 +42,10 @@ static void irq_timer(interrupt_frame_t *f) {
 
 static void irq_kbd(interrupt_frame_t *f) {
     (void)f;
-    char c = kbd_getc();
-    if (!c) return;
+    kbd_irq();
+}
 
+static void shell_input(char c) {
     if (c == '\n') {
         vga_putc('\n');
         linebuf[linepos] = 0;
@@ -79,6 +64,17 @@ static void irq_kbd(interrupt_frame_t *f) {
     if (linepos < (int)sizeof(linebuf) - 1) {
         linebuf[linepos++] = c;
         vga_putc(c);
+    }
+}
+
+static void shell_task(void) {
+    vga_puts("> ");
+    for (;;) {
+        char c = kbd_getc();
+        if (c)
+            shell_input(c);
+        else
+            __asm__ volatile ("sti; hlt");
     }
 }
 
@@ -131,12 +127,8 @@ void kmain(uint32_t magic, uint32_t mbi_addr) {
     vga_puts("zovKernel: interrupts enabled\n");
     serial_puts("zovKernel: interrupts enabled\n");
 
-    vga_puts("> ");
-
-
     sched_init();
-    sched_create(task_a);
-    sched_create(task_b);
+    sched_create(shell_task);
 
     uint64_t user_cr3 = vmm_create_address_space();
     if (user_cr3) {

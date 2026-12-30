@@ -3,7 +3,8 @@
 #include "vga.h"
 
 /* Максимум физической памяти, которую поддерживаем: 4 ГБ = 1M страниц = 128 КБ bitmap */
-#define MAX_PAGES (1024 * 1024)
+#define MAX_PAGES (512ULL << 18)        /* 512 ГБ по 4 КБ, битмап 16 МБ */
+extern uint8_t _kernel_end[];
 static uint8_t bitmap[MAX_PAGES / 8];
 static uint64_t total_pages = 0;
 static uint64_t free_pages = 0;
@@ -51,7 +52,9 @@ void pmm_init(uint32_t magic, uint32_t mbi_addr) {
     }
     total_pages = highest_page;
 
-    reserve(0, 4096);   /* первые 16 МБ: ядро и всё низкое */
+    /* всё от нуля до конца ядра, минимум 16 МБ */
+    uint64_t kend = ((uint64_t)_kernel_end + PAGE_SIZE - 1) / PAGE_SIZE;
+    reserve(0, kend > 4096 ? kend : 4096);
     uint32_t mbi_size = *(const uint32_t *)(uintptr_t)mbi_addr;
     reserve(mbi_addr / PAGE_SIZE,
             ((uint64_t)mbi_addr + mbi_size + PAGE_SIZE - 1) / PAGE_SIZE);
