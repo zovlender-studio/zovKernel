@@ -14,6 +14,11 @@ align 8
     dd 8
 mb_end:
 
+; zovBoot ищет эту метку и берёт отсюда адрес 64-битного входа
+align 8
+    db 'ZOVENTRY'
+    dq _start64
+
 section .bss
 align 16
 stack_bottom:
@@ -126,3 +131,54 @@ long_mode:
     cli
     hlt
     jmp .hang
+
+; вход из zovBoot: уже long mode, edi = magic, esi = mbi
+global _start64
+_start64:
+    cli
+    cld
+    mov [rel mb_magic], edi
+    mov [rel mb_info], esi
+
+    lea rbx, [rel pd]
+    lea rdi, [rel pdpt]
+    xor ecx, ecx
+.pdpt:
+    mov rax, rcx
+    shl rax, 12
+    add rax, rbx
+    or rax, 0x03
+    mov [rdi + rcx*8], rax
+    inc ecx
+    cmp ecx, 512
+    jl .pdpt
+
+    lea rax, [rel pdpt]
+    or rax, 0x03
+    mov [rel pml4], rax
+
+    xor ecx, ecx
+.pd:
+    mov rax, rcx
+    shl rax, 21
+    or rax, 0x83
+    mov [rbx + rcx*8], rax
+    inc ecx
+    cmp ecx, 512*512
+    jl .pd
+
+    ; то же состояние процессора, что и после GRUB
+    mov rax, cr0
+    btr rax, 16                     ; WP
+    mov cr0, rax
+    lea rax, [rel pml4]
+    mov cr3, rax
+    mov rax, 1 << 5                 ; только PAE
+    mov cr4, rax
+
+    lgdt [rel gdt64_ptr]
+    lea rsp, [rel stack_top]
+    push qword 0x08
+    lea rax, [rel long_mode]
+    push rax
+    retfq
