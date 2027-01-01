@@ -4,6 +4,9 @@
 #include "pmm.h"
 #include "vmm.h"
 #include "heap.h"
+#include "kbd.h"
+#include "timer.h"
+#include "fs.h"
 
 extern void syscall_entry(void);
 
@@ -40,10 +43,38 @@ void syscall_init(void) {
     vga_puts("SYSCALL: initialized\n");
 }
 
+/* программа может передавать только свои страницы, иначе читала бы память ядра */
+static int user_ok(uint64_t addr, uint64_t len) {
+    if (addr >= 0x0000800000000000ULL || len > 0x100000) return 0;
+    if (!len) return 1;
+    uint64_t cr3;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    for (uint64_t p = addr & ~0xFFFULL; p < addr + len; p += 4096) {
+        uint64_t entry = cr3;
+        for (int shift = 39; shift >= 12; shift -= 9) {
+            const uint64_t *t = (const uint64_t *)(entry & 0x000FFFFFFFFFF000ULL);
+            entry = t[(p >> shift) & 0x1FF];
+            if ((entry & 5) != 5) return 0;                     /* present + user */
+            if (shift > 12 && (entry & 0x80)) return 0;
+        }
+    }
+    return 1;
+}
+
+static int user_name(uint64_t addr, char *out) {
+    for (int i = 0; i < 60; i++) {
+        if (!user_ok(addr + i, 1)) return 0;
+        out[i] = *(const char *)(addr + i);
+        if (!out[i]) return i > 0;
+    }
+    return 0;
+}
+
 uint64_t syscall_handler(uint64_t num, uint64_t a1, uint64_t a2, uint64_t a3) {
     switch (num) {
     case SYS_WRITE: {
         const char *s = (const char *)a2;
+        if (!user_ok(a2, a3)) return (uint64_t)-1;
         for (uint64_t i = 0; i < a3; i++) {
             vga_putc(s[i]);
             __asm__ volatile ("outb %0, %1" : : "a"(s[i]), "d"((unsigned short)0x3F8));
@@ -55,6 +86,29 @@ uint64_t syscall_handler(uint64_t num, uint64_t a1, uint64_t a2, uint64_t a3) {
         user_exited = 1;
         sched_exit();
         return 0;
+    case SYS_GETKEY:
+        return (unsigned char)kbd_getc();
+    case SYS_TICKS:
+        return ticks;
+    case SYS_CLEAR:
+        vga_clear();
+        return 0;
+    case SYS_GOTO:
+        vga_goto((int)a1, (int)a2);
+        return 0;
+    case SYS_SCREEN:
+        return vga_size();
+    case SYS_READFILE: {
+        char name[60];
+        if (!user_name(a1, name) || !user_ok(a2, a3)) return (uint64_t)-1;
+        return (uint64_t)(int64_t)fs_read(name, (uint8_t *)a2, (uint32_t)a3);
+    }
+    case SYS_WRITEFILE: {
+        char name[60];
+        if (!user_name(a1, name) || a3 > FS_MAX_FILE || !user_ok(a2, a3))
+            return (uint64_t)-1;
+        return fs_save(name, (const uint8_t *)a2, (uint32_t)a3) ? 0 : (uint64_t)-1;
+    }
     default:
         vga_printf("SYSCALL: unknown %u\n", (unsigned int)num);
         return (uint64_t)-1;

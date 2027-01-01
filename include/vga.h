@@ -34,5 +34,7 @@ void vga_puts(const char *s);
 void vga_set_color(uint8_t fg, uint8_t bg);
 void vga_printf(const char *fmt, ...);
 
+void vga_goto(int x, int y);
+uint32_t vga_size(void);          /* столбцы | строки << 16 */
 void vga_set_theme(int theme); /* 0=default, 1=green, 2=amber */
 #endif

@@ -6,11 +6,13 @@
 #include "vmm.h"
 #include "sched.h"
 #include "spinlock.h"
+#include "kbd.h"
 #include "vga.h"
 
 #define USER_BASE   0x8000000000ULL
 #define USER_LIMIT  (USER_BASE + 16 * 1024 * 1024)
 #define STACK_VA    0x0000500000000000ULL
+#define STACK_PAGES 4
 
 static uint8_t image[FS_MAX_FILE] __attribute__((aligned(16)));
 
@@ -51,21 +53,36 @@ void run_program(const char *name) {
 
     /* пока стоит чужой CR3, переключать задачи нельзя */
     uint64_t flags = irq_save();
+    int started = 0;
     uint64_t cr3 = vmm_create_address_space(), old;
     if (cr3) {
         __asm__ volatile ("mov %%cr3, %0" : "=r"(old));
         vmm_switch(cr3);
         uint64_t entry = elf_load_ex(image, size, 0, 1);
-        void *stack = entry ? pmm_alloc() : 0;
-        if (stack)
-            vmm_map(STACK_VA, (uint64_t)stack, PAGE_RW | PAGE_USER);
+        int pages = 0;
+        while (entry && pages < STACK_PAGES) {
+            void *page = pmm_alloc();
+            if (!page) break;
+            vmm_map(STACK_VA + pages * PAGE_SIZE, (uint64_t)page, PAGE_RW | PAGE_USER);
+            pages++;
+        }
         vmm_switch(old);
-        if (stack)
-            sched_create_user((void (*)(void))entry, STACK_VA + PAGE_SIZE - 16, cr3);
-        else
+        if (pages == STACK_PAGES) {
+            kbd_flush();
+            started = sched_create_user((void (*)(void))entry,
+                          STACK_VA + STACK_PAGES * PAGE_SIZE - 16, cr3) >= 0;
+        }
+        if (!started)
             vga_puts("run: load failed\n");
     } else {
         vga_puts("run: out of memory\n");
     }
     irq_restore(flags);
+
+    /* пока программа жива, клавиатура её: ждём и сразу отдаём процессор */
+    while (started && sched_user_alive()) {
+        need_resched = 1;
+        __asm__ volatile ("sti; hlt");
+    }
+    kbd_flush();
 }

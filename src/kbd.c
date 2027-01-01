@@ -1,4 +1,6 @@
 #include "kbd.h"
+#include "sched.h"
+#include "vga.h"
 
 #define KBD_DATA 0x60
 #define KBD_STAT 0x64
@@ -39,11 +41,20 @@ void kbd_irq(void) {
     uint8_t sc = inb(KBD_DATA);
     if (sc & 0x80)
         return; /* release */
+    if (sc == 0x01) {               /* Esc */
+        if (sched_kill_user())
+            vga_puts("\n[user exited]\n");
+        return;
+    }
     char c = kbd_us[sc & 0x7F];
     if (c && head - tail < KBD_BUF) {
         buf[head % KBD_BUF] = c;
         head++;
     }
+}
+
+void kbd_flush(void) {
+    tail = head;
 }
 
 char kbd_getc(void) {

@@ -103,6 +103,18 @@ void vga_putc(char c) {
     cursor(1);
 }
 
+void vga_goto(int x, int y) {
+    if (x < 0 || y < 0 || x >= cols || y >= rows) return;
+    cursor(0);
+    vga_col = x;
+    vga_row = y;
+    cursor(1);
+}
+
+uint32_t vga_size(void) {
+    return (uint32_t)cols | (uint32_t)rows << 16;
+}
+
 void vga_puts(const char *s) {
     while (*s)
         vga_putc(*s++);

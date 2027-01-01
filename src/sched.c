@@ -125,6 +125,7 @@ int sched_user_alive(void) {
 int sched_kill_user(void) {
     if (user_idx < 0 || tasks[user_idx].state == 1) return 0;
     tasks[user_idx].state = 1;
+    if (current_task == &tasks[user_idx]) need_resched = 1;
     return 1;
 }
 
