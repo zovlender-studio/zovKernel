@@ -7,6 +7,7 @@
 #include "kbd.h"
 #include "idt.h"
 #include "sched.h"
+#include "pci.h"
 
 extern volatile uint64_t ticks;
 extern uint32_t g_magic;
@@ -32,6 +33,7 @@ static void cmd_help(void) {
     vga_puts("Commands:\n");
     vga_puts("  help          - this message\n");
     vga_puts("  user-exit     - stop the user program\n");
+    vga_puts("  lspci         - list PCI devices\n");
     vga_puts("  info          - kernel/system info\n");
     vga_puts("  hw            - refresh/print hardware info\n");
     vga_puts("  cpu           - CPU vendor and features\n");
@@ -168,6 +170,7 @@ void cmd_execute(const char *line) {
     if (str_eq(line, "reboot")) { cmd_reboot(); return; }
     if (str_eq(line, "poweroff")) { cmd_poweroff(); return; }
     if (str_eq(line, "clear")) { cmd_clear(); return; }
+    if (str_eq(line, "lspci")) { pci_list(); return; }
     if (str_eq(line, "user-exit")) {
         vga_puts(sched_kill_user() ? "[user exited]\n" : "no user program running\n");
         return;
