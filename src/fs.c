@@ -1,0 +1,208 @@
+/* zovFS v1: | суперблок | битмап | inode x8 | данные |, один корневой каталог */
+#include "fs.h"
+#include "ahci.h"
+#include "vga.h"
+#include <stdint.h>
+
+#define INODE_BLOCKS 8
+#define BITMAP_BLK   1
+#define INODE_BLK    2
+#define DATA_BLK     (INODE_BLK + INODE_BLOCKS)
+#define NDIRECT      12
+#define NINODES      (INODE_BLOCKS * BLOCK_SIZE / 128)
+#define NENTRIES     (BLOCK_SIZE / 64)
+#define MAX_BLOCKS   (BLOCK_SIZE * 8)       /* один блок битмапа: 128 МБ */
+
+struct super { char magic[8]; uint32_t version, blocks; };
+struct inode { uint32_t type, size, direct[NDIRECT], indirect, rsv[17]; };
+struct entry { uint32_t inode; char name[60]; };
+
+static struct disk disk;
+static uint32_t nblocks;
+static uint8_t block[BLOCK_SIZE], bitmap[BLOCK_SIZE], ibuf[BLOCK_SIZE];
+static struct entry dir[NENTRIES];
+
+static int magic_ok(const uint8_t *b) {
+    const char *m = "ZOVFS";
+    for (int i = 0; i < 6; i++) if (b[i] != (uint8_t)m[i]) return 0;
+    return 1;
+}
+
+static void zero(void *p, int n) { for (int i = 0; i < n; i++) ((uint8_t *)p)[i] = 0; }
+
+static int name_eq(const char *a, const char *b) {
+    while (*a && *a == *b) a++, b++;
+    return *a == *b;
+}
+
+static struct inode *load_inode(uint32_t n) {
+    if (n >= NINODES || !ahci_read_block(&disk, INODE_BLK + n / 32, ibuf)) return 0;
+    return (struct inode *)ibuf + n % 32;
+}
+
+static int save_inode(uint32_t n) {
+    return ahci_write_block(&disk, INODE_BLK + n / 32, ibuf);
+}
+
+/* ищет диск с zovFS и читает корневой каталог и битмап */
+static int mount(void) {
+    struct disk d[8];
+    int n = ahci_disks(d, 8);
+    for (int i = 0; i < n; i++) {
+        if (!ahci_read_block(&d[i], 0, block) || !magic_ok(block)) continue;
+        disk = d[i];
+        nblocks = ((struct super *)block)->blocks;
+        struct inode *root = load_inode(0);
+        if (nblocks > MAX_BLOCKS || !root || root->direct[0] < DATA_BLK ||
+            root->direct[0] >= nblocks ||
+            !ahci_read_block(&disk, root->direct[0], dir) ||
+            !ahci_read_block(&disk, BITMAP_BLK, bitmap))
+            break;
+        return 1;
+    }
+    vga_puts("no zovFS disk (try mkfs)\n");
+    return 0;
+}
+
+void fs_mkfs(void) {
+    struct disk d[8];
+    int n = ahci_disks(d, 8);
+    for (int i = 0; i < n; i++) {
+        /* только диск QEMU без таблицы разделов: 55 AA = чужие данные */
+        if (!d[i].is_qemu || !ahci_read_block(&d[i], 0, block)) continue;
+        if (block[510] == 0x55 && block[511] == 0xAA) continue;
+        disk = d[i];
+        uint64_t total = disk.sectors / 8;
+        nblocks = total > MAX_BLOCKS ? MAX_BLOCKS : total;
+        if (nblocks <= DATA_BLK + 1) continue;
+
+        int ok = 1;
+        zero(block, BLOCK_SIZE);
+        for (int b = 0; b < INODE_BLOCKS; b++)
+            ok &= ahci_write_block(&disk, INODE_BLK + b, block);
+        ok &= ahci_write_block(&disk, DATA_BLK, block);     /* корневой каталог */
+
+        zero(ibuf, BLOCK_SIZE);
+        struct inode *root = (struct inode *)ibuf;
+        root->type = 2;
+        root->size = BLOCK_SIZE;
+        root->direct[0] = DATA_BLK;
+        ok &= save_inode(0);
+
+        zero(bitmap, BLOCK_SIZE);
+        for (int b = 0; b <= DATA_BLK; b++) bitmap[b / 8] |= 1 << (b % 8);
+        ok &= ahci_write_block(&disk, BITMAP_BLK, bitmap);
+
+        struct super *s = (struct super *)block;            /* суперблок последним */
+        const char *m = "ZOVFS";
+        for (int k = 0; k < 6; k++) s->magic[k] = m[k];
+        s->version = 1;
+        s->blocks = nblocks;
+        ok &= ahci_write_block(&disk, 0, block);
+
+        if (ok) vga_printf("zovFS created on port %d, %u blocks\n",
+                           disk.port, (unsigned)nblocks);
+        else vga_puts("mkfs: write error\n");
+        return;
+    }
+    vga_puts("mkfs: no blank QEMU disk\n");
+}
+
+static struct entry *lookup(const char *name) {
+    for (int i = 0; i < NENTRIES; i++)
+        if (dir[i].inode && name_eq(dir[i].name, name)) return &dir[i];
+    return 0;
+}
+
+void fs_ls(void) {
+    if (!mount()) return;
+    for (int i = 0; i < NENTRIES; i++) {
+        if (!dir[i].inode) continue;
+        struct inode *ino = load_inode(dir[i].inode);
+        dir[i].name[59] = 0;
+        vga_printf("%u\t%s\n", ino ? (unsigned)ino->size : 0u, dir[i].name);
+    }
+}
+
+void fs_cat(const char *name) {
+    if (!mount()) return;
+    struct entry *e = lookup(name);
+    struct inode *ino = e ? load_inode(e->inode) : 0;
+    if (!ino) { vga_puts("cat: no such file\n"); return; }
+    uint32_t left = ino->size;
+    for (int i = 0; i < NDIRECT && left; i++) {
+        if (ino->direct[i] >= nblocks ||
+            !ahci_read_block(&disk, ino->direct[i], block)) {
+            vga_puts("cat: read error\n");
+            return;
+        }
+        for (int k = 0; k < BLOCK_SIZE && left; k++, left--) vga_putc(block[k]);
+    }
+    vga_putc('\n');
+}
+
+static uint32_t alloc_block(void) {
+    for (uint32_t b = DATA_BLK; b < nblocks; b++)
+        if (!(bitmap[b / 8] & (1 << (b % 8)))) {
+            bitmap[b / 8] |= 1 << (b % 8);
+            return b;
+        }
+    return 0;
+}
+
+static uint32_t free_inode(void) {
+    for (uint32_t n = 1; n < NINODES; n++) {
+        struct inode *ino = load_inode(n);
+        if (ino && !ino->type) return n;
+    }
+    return 0;
+}
+
+/* v1: файл из одной строки, ему хватает одного блока */
+void fs_write(const char *args) {
+    char name[60];
+    int len = 0;
+    while (*args && *args != ' ' && len < 59) name[len++] = *args++;
+    name[len] = 0;
+    if (!len || (*args && *args != ' ')) {
+        vga_puts("usage: write <name> <text> (name up to 59 chars)\n");
+        return;
+    }
+    if (*args == ' ') args++;
+    if (!mount()) return;
+
+    struct entry *e = lookup(name);
+    uint32_t n, b;
+    if (e) {                                    /* перезапись: тот же блок */
+        n = e->inode;
+        struct inode *old = load_inode(n);
+        b = old ? old->direct[0] : 0;
+        if (b < DATA_BLK || b >= nblocks) { vga_puts("write: bad inode\n"); return; }
+    } else {
+        for (int i = 0; i < NENTRIES && !e; i++)
+            if (!dir[i].inode) e = &dir[i];
+        n = free_inode();
+        b = alloc_block();
+        if (!e || !n || !b) { vga_puts("write: no space\n"); return; }
+    }
+
+    zero(block, BLOCK_SIZE);
+    uint32_t size = 0;
+    while (args[size] && size < BLOCK_SIZE) { block[size] = args[size]; size++; }
+
+    struct inode *ino = load_inode(n);
+    if (!ino) { vga_puts("write: read error\n"); return; }
+    zero(ino, sizeof(*ino));
+    ino->type = 1;
+    ino->size = size;
+    ino->direct[0] = b;
+
+    e->inode = n;
+    for (int i = 0; i < 60; i++) e->name[i] = i < len ? name[i] : 0;
+
+    struct inode *root;
+    int ok = ahci_write_block(&disk, BITMAP_BLK, bitmap) &&
+             ahci_write_block(&disk, b, block) && save_inode(n) &&
+             (root = load_inode(0)) && ahci_write_block(&disk, root->direct[0], dir);
+    if (!ok) vga_puts("write: disk error\n");
+}

@@ -8,6 +8,8 @@
 #include "idt.h"
 #include "sched.h"
 #include "pci.h"
+#include "ahci.h"
+#include "fs.h"
 
 extern volatile uint64_t ticks;
 extern uint32_t g_magic;
@@ -34,6 +36,10 @@ static void cmd_help(void) {
     vga_puts("  help          - this message\n");
     vga_puts("  user-exit     - stop the user program\n");
     vga_puts("  lspci         - list PCI devices\n");
+    vga_puts("  disk          - list SATA disks\n");
+    vga_puts("  mkfs, ls      - format blank disk, list files\n");
+    vga_puts("  write F TEXT  - write a file\n");
+    vga_puts("  cat F         - print a file\n");
     vga_puts("  info          - kernel/system info\n");
     vga_puts("  hw            - refresh/print hardware info\n");
     vga_puts("  cpu           - CPU vendor and features\n");
@@ -170,6 +176,18 @@ void cmd_execute(const char *line) {
     if (str_eq(line, "reboot")) { cmd_reboot(); return; }
     if (str_eq(line, "poweroff")) { cmd_poweroff(); return; }
     if (str_eq(line, "clear")) { cmd_clear(); return; }
+    if (str_eq(line, "mkfs")) { fs_mkfs(); return; }
+    if (str_eq(line, "ls")) { fs_ls(); return; }
+    if (line[0] == 'c' && line[1] == 'a' && line[2] == 't' && line[3] == ' ') {
+        fs_cat(line + 4);
+        return;
+    }
+    if (line[0] == 'w' && line[1] == 'r' && line[2] == 'i' && line[3] == 't' &&
+        line[4] == 'e' && line[5] == ' ') {
+        fs_write(line + 6);
+        return;
+    }
+    if (str_eq(line, "disk")) { ahci_info(); return; }
     if (str_eq(line, "lspci")) { pci_list(); return; }
     if (str_eq(line, "user-exit")) {
         vga_puts(sched_kill_user() ? "[user exited]\n" : "no user program running\n");

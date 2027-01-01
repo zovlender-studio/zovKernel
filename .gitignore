@@ -3,3 +3,4 @@ iso/*.iso
 iso/boot/kernel.bin
 qemu.log
 .DS_Store
+disk.img

@@ -18,6 +18,27 @@ uint32_t pci_read32(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t off) {
     return in32(0xCFC);
 }
 
+void pci_write32(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t off, uint32_t v) {
+    out32(0xCF8, 0x80000000u | ((uint32_t)bus << 16) | ((uint32_t)dev << 11) |
+                 ((uint32_t)fn << 8) | (off & 0xFC));
+    out32(0xCFC, v);
+}
+
+int pci_find(uint32_t cls, int *bus, int *dev, int *fn) {
+    for (int b = 0; b < 256; b++)
+        for (int d = 0; d < 32; d++)
+            for (int f = 0; f < 8; f++) {
+                if ((pci_read32(b, d, f, 0) & 0xFFFF) != 0xFFFF &&
+                    (pci_read32(b, d, f, 0x08) >> 8) == cls) {
+                    *bus = b; *dev = d; *fn = f;
+                    return 1;
+                }
+                if (f == 0 && !(pci_read32(b, d, 0, 0x0C) & 0x00800000))
+                    break;
+            }
+    return 0;
+}
+
 static const char *pci_name(uint32_t cls) {
     switch (cls >> 8) {             /* класс, подкласс, интерфейс */
     case 0x010601: return "SATA AHCI";
