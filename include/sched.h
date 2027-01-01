@@ -21,6 +21,7 @@ void sched_init(void);
 int  sched_create(void (*entry)(void));
 void sched_yield(void);
 void sched_exit(void);
+int  sched_user_alive(void);
 int  sched_kill_user(void);   /* 1 = убили, 0 = некого */
 void sched_tick(void);
 void sched_start(void);

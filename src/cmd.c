@@ -10,6 +10,7 @@
 #include "pci.h"
 #include "ahci.h"
 #include "fs.h"
+#include "run.h"
 
 extern volatile uint64_t ticks;
 extern uint32_t g_magic;
@@ -40,6 +41,8 @@ static void cmd_help(void) {
     vga_puts("  mkfs, ls      - format blank disk, list files\n");
     vga_puts("  write F TEXT  - write a file\n");
     vga_puts("  cat F         - print a file\n");
+    vga_puts("  rm F          - delete a file\n");
+    vga_puts("  run F         - run a program\n");
     vga_puts("  info          - kernel/system info\n");
     vga_puts("  hw            - refresh/print hardware info\n");
     vga_puts("  cpu           - CPU vendor and features\n");
@@ -185,6 +188,14 @@ void cmd_execute(const char *line) {
     if (line[0] == 'w' && line[1] == 'r' && line[2] == 'i' && line[3] == 't' &&
         line[4] == 'e' && line[5] == ' ') {
         fs_write(line + 6);
+        return;
+    }
+    if (line[0] == 'r' && line[1] == 'm' && line[2] == ' ') {
+        fs_rm(line + 3);
+        return;
+    }
+    if (line[0] == 'r' && line[1] == 'u' && line[2] == 'n' && line[3] == ' ') {
+        run_program(line + 4);
         return;
     }
     if (str_eq(line, "disk")) { ahci_info(); return; }

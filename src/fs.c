@@ -141,6 +141,43 @@ void fs_cat(const char *name) {
     vga_putc('\n');
 }
 
+static void free_block(uint32_t b) {
+    if (b >= DATA_BLK && b < nblocks) bitmap[b / 8] &= ~(1 << (b % 8));
+}
+
+int fs_read(const char *name, uint8_t *buf, uint32_t max) {
+    if (!mount()) return -1;
+    struct entry *e = lookup(name);
+    struct inode *ino = e ? load_inode(e->inode) : 0;
+    if (!ino || ino->size > max || ino->size > FS_MAX_FILE) return -1;
+    uint32_t size = ino->size, done = 0;
+    for (int i = 0; done < size; i++) {
+        if (ino->direct[i] < DATA_BLK || ino->direct[i] >= nblocks ||
+            !ahci_read_block(&disk, ino->direct[i], block))
+            return -1;
+        for (int k = 0; k < BLOCK_SIZE && done < size; k++) buf[done++] = block[k];
+    }
+    return size;
+}
+
+void fs_rm(const char *name) {
+    if (!mount()) return;
+    struct entry *e = lookup(name);
+    uint32_t n = e ? e->inode : 0;
+    struct inode *ino = n ? load_inode(n) : 0;
+    if (!ino) { vga_puts("rm: no such file\n"); return; }
+    for (int i = 0; i < NDIRECT; i++) free_block(ino->direct[i]);
+    zero(ino, sizeof(*ino));
+    zero(e, sizeof(*e));
+
+    /* сначала убираем имя и inode, блоки освобождаем последними */
+    int ok = save_inode(n);
+    struct inode *root = load_inode(0);
+    ok = ok && root && ahci_write_block(&disk, root->direct[0], dir) &&
+         ahci_write_block(&disk, BITMAP_BLK, bitmap);
+    if (!ok) vga_puts("rm: disk error\n");
+}
+
 static uint32_t alloc_block(void) {
     for (uint32_t b = DATA_BLK; b < nblocks; b++)
         if (!(bitmap[b / 8] & (1 << (b % 8)))) {
@@ -178,6 +215,7 @@ void fs_write(const char *args) {
         struct inode *old = load_inode(n);
         b = old ? old->direct[0] : 0;
         if (b < DATA_BLK || b >= nblocks) { vga_puts("write: bad inode\n"); return; }
+        for (int i = 1; i < NDIRECT; i++) free_block(old->direct[i]);
     } else {
         for (int i = 0; i < NENTRIES && !e; i++)
             if (!dir[i].inode) e = &dir[i];

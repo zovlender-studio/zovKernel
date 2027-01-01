@@ -118,6 +118,10 @@ void sched_exit(void) {
     need_resched = 1;
 }
 
+int sched_user_alive(void) {
+    return user_idx >= 0 && tasks[user_idx].state != 1;
+}
+
 int sched_kill_user(void) {
     if (user_idx < 0 || tasks[user_idx].state == 1) return 0;
     tasks[user_idx].state = 1;
@@ -158,9 +162,10 @@ void sched_start(void) {
 }
 
 int sched_create_user(void (*entry)(void), uint64_t user_rsp, uint64_t cr3) {
-    if (task_count >= MAX_TASKS) return -1;
-
-    int id = task_count++;
+    /* слот завершённой программы используем заново */
+    int id = user_idx >= 0 && tasks[user_idx].state == 1 ? user_idx : task_count;
+    if (id >= MAX_TASKS) return -1;
+    if (id == task_count) task_count++;
     tasks[id].id = id;
     tasks[id].entry = entry;
     tasks[id].state = 0;
