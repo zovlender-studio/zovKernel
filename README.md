@@ -1,1 +1,1 @@
-OS can't load on real PC
+Now OS can load on real PC.
